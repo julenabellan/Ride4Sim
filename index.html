@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Ride 4 · Campeonato</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f6f4;--fg:#1b1b1b;--card:#fff;--mut:#6b6b6b;--ac:#d6232a;--bd:#ddd;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--card:#1f1f1f;--mut:#999;--bd:#333;color-scheme:dark}}
+body{margin:0 auto;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;max-width:640px;padding:12px}
+h1{font-size:20px;margin:4px 0 10px}
+nav{display:flex;gap:6px;margin-bottom:10px}nav button{flex:1}
+button{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:10px;font-size:15px}
+button.on,button.p{background:var(--ac);color:#fff;border-color:var(--ac)}button:disabled{opacity:.5}
+textarea,input,select{width:100%;box-sizing:border-box;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:8px;font-size:15px;margin:4px 0}
+textarea{min-height:130px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;margin:8px 0}
+.r{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--bd)}.r:last-child{border:0}
+.m{color:var(--mut);font-size:13px}
+.b{min-width:26px;height:26px;border-radius:13px;background:var(--bd);text-align:center;line-height:26px;font-size:13px}
+.r.d .b{background:var(--ac);color:#fff}.me{font-weight:700}
+.row{display:flex;gap:6px}.row>*{flex:1}
+table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid var(--bd)}
+#story{white-space:pre-wrap;line-height:1.45}
+</style></head><body>
+<h1>🏍️ Ride 4 · Campeonato</h1>
+<nav id="nav"></nav><div id="v"></div>
+<script>
+const PTS=[25,20,16,13,11,10,9,8,7,6,5,4,3,2,1];
+const DEF="Marco Rossi, Ducati, 10\nJack Miller, Yamaha, 9\nLuca Bianchi, Honda, 8\nAlex Torres, Kawasaki, 8\nSam Parker, BMW, 7\nYuki Tanaka, Suzuki, 7\nDiego Ruiz, Aprilia, 6\nElena Rose, Ducati, 6\nPaul Weber, KTM, 5\nTom Hardy, Honda, 5\nIván Costa, Yamaha, 4\nRyan Cole, Suzuki, 4";
+const MODEL="Qwen2.5-1.5B-Instruct-q4f16_1-MLC",WLLM="https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm";
+let S,tab=0,msg='',eng=null,story='',aist='';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const parse=t=>t.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(a=>a[0]).map(a=>({n:a[0],b:a[1]||'',l:+a[2]||5}));
+try{S=JSON.parse(localStorage.getItem('r4'))}catch(e){}
+if(!S)S={cfg:DEF,me:'Yo',mb:'Mi moto',riders:parse(DEF),pts:{},races:0,cur:null,last:null};
+const save=()=>{try{localStorage.setItem('r4',JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+function draw(){$('nav').innerHTML=['Carrera','Tabla','Ajustes'].map((t,i)=>`<button class="${tab==i?'on':''}" onclick="tab=${i};draw()">${t}</button>`).join('');[race,table,cfg][tab]()}
+function race(){
+ const c=S.cur;
+ if(!c){$('v').innerHTML=`<div class="c"><b>Carrera ${S.races+1}</b><p class="m">Pega los nombres de Ride 4, uno por línea, en orden de parrilla (incluido tú).</p>
+ <textarea id="g" placeholder="Fran Vázquez&#10;Elena Rose&#10;..."></textarea><input id="mp" type="number" min="1" placeholder="Tu puesto de salida">
+ <button class="p" style="width:100%" onclick="link()">Enlazar con mi campeonato</button><p class="m">${msg}</p></div>`;return}
+ const done=c.order.length==c.g.length;
+ let h=`<div class="c"><b>Carrera ${S.races+1}</b> <span class="m">${c.res?'· toca en orden de llegada':'· parrilla'}</span>`;
+ c.g.forEach((x,i)=>{const p=c.order.indexOf(i);
+  h+=`<div class="r ${p>=0?'d':''} ${x.me?'me':''}" ${c.res?`onclick="tap(${i})"`:''}><span class="b">${c.res?(p>=0?p+1:'·'):i+1}</span><div style="flex:1"><div>${esc(x.r)} ${x.me?'(tú)':''}</div><div class="m">${esc(x.b)} · en el juego: ${esc(x.g)}</div></div>
+  ${!c.res&&!x.me?`<select style="width:90px" onchange="swap(${i},this.value)">${S.riders.map(r=>`<option ${r.n==x.r?'selected':''}>${esc(r.n)}</option>`).join('')}</select>`:''}</div>`});
+ h+='</div>';
+ if(!c.res)h+=`<div class="row"><button onclick="S.cur=null;save();draw()">Cancelar</button><button class="p" onclick="S.cur.res=1;save();draw()">Empezar carrera</button></div>`;
+ else h+=`<div class="row"><button onclick="S.cur.order=[];save();draw()">Borrar orden</button><button class="p" ${done?'':'disabled'} onclick="fin()">Guardar resultado</button></div>`;
+ $('v').innerHTML=h}
+function link(){
+ const g=$('g').value.split('\n').map(x=>x.trim()).filter(Boolean),mi=(+$('mp').value||1)-1;
+ if(g.length<2){msg='Mínimo 2 participantes.';return race()}
+ const pool=S.riders.map(r=>({r,s:r.l+Math.random()*2.5})).sort((a,b)=>b.s-a.s).slice(0,g.length-1).map(x=>x.r);
+ let k=0;const out=g.map((x,i)=>{if(i==mi)return{g:x,r:S.me,b:S.mb,me:1};const r=pool[k++]||{n:'Extra '+k,b:'?'};return{g:x,r:r.n,b:r.b}});
+ S.cur={g:out,order:[],res:0};save();draw()}
+function swap(i,n){const r=S.riders.find(x=>x.n==n);S.cur.g[i].r=n;S.cur.g[i].b=r.b;save();draw()}
+function tap(i){const o=S.cur.order,p=o.indexOf(i);p>=0?o.splice(p,1):o.push(i);save();draw()}
+function fin(){const c=S.cur;
+ S.last=c.order.map((i,p)=>({r:c.g[i].r,b:c.g[i].b,gp:i+1,p:p+1,me:!!c.g[i].me}));
+ S.last.forEach(x=>S.pts[x.r]=(S.pts[x.r]||0)+(PTS[x.p-1]||0));
+ S.races++;S.cur=null;story='';save();tab=1;draw()}
+function rank(){return[...S.riders.map(r=>r.n),S.me].map(n=>[n,S.pts[n]||0]).sort((a,b)=>b[1]-a[1])}
+function facts(){
+ const L=S.last||[],R=rank();
+ return `Carrera ${S.races}. Resultado (posición, piloto, moto, salió desde):\n`+L.map(x=>`${x.p}. ${x.r} (${x.b}) salió ${x.gp}º${x.me?' [jugador protagonista]':''}`).join('\n')+`\nClasificación del campeonato: `+R.slice(0,6).map((x,i)=>`${i+1}. ${x[0]} ${x[1]} pts`).join(', ')}
+function rules(){
+ const L=S.last;if(!L)return'Aún no hay carreras.';
+ const R=rank(),w=L[0],me=L.find(x=>x.me),cl=[...L].sort((a,b)=>(b.gp-b.p)-(a.gp-a.p))[0],pick=a=>a[Math.floor(Math.random()*a.length)];
+ let t=pick([`${w.r} (${w.b}) se llevó la carrera ${S.races}.`,`Victoria de ${w.r} con la ${w.b} en la carrera ${S.races}.`])+' ';
+ if(me)t+=me.p==1?`${me.r} cruzó primero, con todo el paddock mirando. `:`${me.r} terminó ${me.p}º tras salir ${me.gp}º. `;
+ if(cl.gp-cl.p>=3&&cl!=w)t+=`La remontada del día fue de ${cl.r}: del ${cl.gp}º al ${cl.p}º. `;
+ t+=`En el campeonato lidera ${R[0][0]} con ${R[0][1]} puntos`+(R[1]?`, por delante de ${R[1][0]} (${R[1][1]}).`:'.');
+ return t}
+function table(){
+ $('v').innerHTML=`<div class="c"><b>Clasificación</b> <span class="m">· ${S.races} carreras</span><table>${rank().map((x,i)=>`<tr class="${x[0]==S.me?'me':''}"><td>${i+1}</td><td>${esc(x[0])}</td><td>${x[1]} pts</td></tr>`).join('')}</table></div>
+ <div class="c"><b>Crónica</b><div class="row" style="margin:6px 0"><button onclick="story=rules();draw()">Con reglas</button><button class="p" onclick="ai()">Con IA local</button></div>
+ <div id="story">${esc(story)}</div><p class="m" id="ast">${esc(aist)}</p>
+ <button style="width:100%" onclick="ld()">${eng?'IA lista ✔':'Cargar IA local (descarga ~1 GB, solo la 1ª vez)'}</button></div>`}
+async function ld(){
+ if(eng)return;
+ if(!navigator.gpu){aist='Tu navegador no soporta WebGPU. Usa Chrome/Edge actual o Safari reciente; mientras tanto, la crónica con reglas funciona.';return table()}
+ try{const m=await import(WLLM);eng=await m.CreateMLCEngine(MODEL,{initProgressCallback:p=>{aist=p.text;const e=$('ast');if(e)e.textContent=aist}});aist='IA lista.'}
+ catch(e){aist='No se pudo cargar la IA: '+e.message;eng=null}
+ draw()}
+async function ai(){
+ if(!S.last){story='Aún no hay carreras.';return draw()}
+ if(!eng){await ld();if(!eng)return}
+ story='Escribiendo…';draw();
+ try{const r=await eng.chat.completions.create({temperature:.7,max_tokens:320,messages:[
+  {role:'system',content:'Eres un periodista de motociclismo. Escribe en español una crónica de 100-150 palabras, emocionante, usando SOLO los datos dados. No inventes posiciones, puntos ni nombres.'},
+  {role:'user',content:facts()}]});
+  story=r.choices[0].message.content}catch(e){story='Error de IA: '+e.message}
+ draw()}
+function cfg(){
+ $('v').innerHTML=`<div class="c"><b>Tu piloto</b><input id="me" value="${esc(S.me)}"><input id="mb" value="${esc(S.mb)}" placeholder="Tu moto">
+ <b>Pilotos del campeonato</b><p class="m">Nombre, Moto, Nivel (1-10), uno por línea.</p><textarea id="cf" style="min-height:220px">${esc(S.cfg)}</textarea>
+ <button class="p" style="width:100%" onclick="sv()">Guardar</button><button id="rs" style="width:100%;margin-top:8px" onclick="rs()">Reiniciar campeonato</button></div>`}
+function sv(){S.me=$('me').value||'Yo';S.mb=$('mb').value;S.cfg=$('cf').value;S.riders=parse(S.cfg);save();tab=0;draw()}
+function rs(){const b=$('rs');if(b.dataset.s){S.pts={};S.races=0;S.cur=null;S.last=null;save();tab=1;draw()}else{b.dataset.s=1;b.textContent='Pulsa otra vez para confirmar'}}
+draw();
+</script></body></html>
