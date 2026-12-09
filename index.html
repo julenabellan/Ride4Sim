@@ -25,12 +25,13 @@ table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px s
 <script>
 const PTS=[25,20,16,13,11,10,9,8,7,6,5,4,3,2,1];
 const DEF="Marco Rossi, Ducati, 10\nJack Miller, Yamaha, 9\nLuca Bianchi, Honda, 8\nAlex Torres, Kawasaki, 8\nSam Parker, BMW, 7\nYuki Tanaka, Suzuki, 7\nDiego Ruiz, Aprilia, 6\nElena Rose, Ducati, 6\nPaul Weber, KTM, 5\nTom Hardy, Honda, 5\nIván Costa, Yamaha, 4\nRyan Cole, Suzuki, 4";
-const MODEL="Qwen2.5-1.5B-Instruct-q4f16_1-MLC",WLLM="https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm";
+const GEMINI="gemini-flash-latest",GROQ="llama-3.1-8b-instant",MODEL="Qwen2.5-1.5B-Instruct-q4f16_1-MLC",WLLM="https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm";
 let S,tab=0,msg='',eng=null,story='',aist='';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const parse=t=>t.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(a=>a[0]).map(a=>({n:a[0],b:a[1]||'',l:+a[2]||5}));
 try{S=JSON.parse(localStorage.getItem('r4'))}catch(e){}
 if(!S)S={cfg:DEF,me:'Yo',mb:'Mi moto',riders:parse(DEF),pts:{},races:0,cur:null,last:null};
+S.ai=S.ai||{p:'local',k:''};
 const save=()=>{try{localStorage.setItem('r4',JSON.stringify(S))}catch(e){}};
 const $=id=>document.getElementById(id);
 function draw(){$('nav').innerHTML=['Carrera','Tabla','Ajustes'].map((t,i)=>`<button class="${tab==i?'on':''}" onclick="tab=${i};draw()">${t}</button>`).join('');[race,table,cfg][tab]()}
@@ -74,9 +75,9 @@ function rules(){
  return t}
 function table(){
  $('v').innerHTML=`<div class="c"><b>Clasificación</b> <span class="m">· ${S.races} carreras</span><table>${rank().map((x,i)=>`<tr class="${x[0]==S.me?'me':''}"><td>${i+1}</td><td>${esc(x[0])}</td><td>${x[1]} pts</td></tr>`).join('')}</table></div>
- <div class="c"><b>Crónica</b><div class="row" style="margin:6px 0"><button onclick="story=rules();draw()">Con reglas</button><button class="p" onclick="ai()">Con IA local</button></div>
+ <div class="c"><b>Crónica</b><div class="row" style="margin:6px 0"><button onclick="story=rules();draw()">Con reglas</button><button class="p" onclick="ai()">Con IA</button></div>
  <div id="story">${esc(story)}</div><p class="m" id="ast">${esc(aist)}</p>
- <button style="width:100%" onclick="ld()">${eng?'IA lista ✔':'Cargar IA local (descarga ~1 GB, solo la 1ª vez)'}</button></div>`}
+ ${S.ai.p=='local'?`<button style="width:100%" onclick="ld()">${eng?'IA lista ✔':'Cargar IA local (descarga ~1 GB, solo la 1ª vez)'}</button>`:''}</div>`}
 async function ld(){
  if(eng)return;
  if(!navigator.gpu){aist='Tu navegador no soporta WebGPU. Usa Chrome/Edge actual o Safari reciente; mientras tanto, la crónica con reglas funciona.';return table()}
@@ -85,18 +86,23 @@ async function ld(){
  draw()}
 async function ai(){
  if(!S.last){story='Aún no hay carreras.';return draw()}
- if(!eng){await ld();if(!eng)return}
+ const SYS='Eres un periodista de motociclismo. Escribe en español una crónica de 100-150 palabras, emocionante, usando SOLO los datos dados. No inventes posiciones, puntos ni nombres.',P=S.ai.p;
+ if(P=='local'&&!eng){await ld();if(!eng)return}
+ if(P!='local'&&!S.ai.k){story='Pega tu clave gratuita en Ajustes.';return draw()}
  story='Escribiendo…';draw();
- try{const r=await eng.chat.completions.create({temperature:.7,max_tokens:320,messages:[
-  {role:'system',content:'Eres un periodista de motociclismo. Escribe en español una crónica de 100-150 palabras, emocionante, usando SOLO los datos dados. No inventes posiciones, puntos ni nombres.'},
-  {role:'user',content:facts()}]});
-  story=r.choices[0].message.content}catch(e){story='Error de IA: '+e.message}
+ try{
+  if(P=='local'){const r=await eng.chat.completions.create({temperature:.7,max_tokens:320,messages:[{role:'system',content:SYS},{role:'user',content:facts()}]});story=r.choices[0].message.content}
+  else if(P=='gemini'){const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI+':generateContent?key='+encodeURIComponent(S.ai.k),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:SYS}]},contents:[{role:'user',parts:[{text:facts()}]}],generationConfig:{temperature:.7,maxOutputTokens:500}})});const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);story=j.candidates[0].content.parts[0].text}
+  else{const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.ai.k},body:JSON.stringify({model:GROQ,temperature:.7,max_tokens:500,messages:[{role:'system',content:SYS},{role:'user',content:facts()}]})});const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);story=j.choices[0].message.content}
+ }catch(e){story='Error de IA: '+e.message}
  draw()}
 function cfg(){
  $('v').innerHTML=`<div class="c"><b>Tu piloto</b><input id="me" value="${esc(S.me)}"><input id="mb" value="${esc(S.mb)}" placeholder="Tu moto">
  <b>Pilotos del campeonato</b><p class="m">Nombre, Moto, Nivel (1-10), uno por línea.</p><textarea id="cf" style="min-height:220px">${esc(S.cfg)}</textarea>
+ <b>IA para la crónica</b><select id="ap"><option value="local" ${S.ai.p=='local'?'selected':''}>Local (descarga ~1 GB)</option><option value="gemini" ${S.ai.p=='gemini'?'selected':''}>Web: Gemini (clave gratis)</option><option value="groq" ${S.ai.p=='groq'?'selected':''}>Web: Groq (clave gratis)</option></select>
+ <input id="ak" type="password" value="${esc(S.ai.k)}" placeholder="Tu clave API (solo se guarda en este navegador)">
  <button class="p" style="width:100%" onclick="sv()">Guardar</button><button id="rs" style="width:100%;margin-top:8px" onclick="rs()">Reiniciar campeonato</button></div>`}
-function sv(){S.me=$('me').value||'Yo';S.mb=$('mb').value;S.cfg=$('cf').value;S.riders=parse(S.cfg);save();tab=0;draw()}
+function sv(){S.me=$('me').value||'Yo';S.mb=$('mb').value;S.cfg=$('cf').value;S.ai={p:$('ap').value,k:$('ak').value.trim()};S.riders=parse(S.cfg);save();tab=0;draw()}
 function rs(){const b=$('rs');if(b.dataset.s){S.pts={};S.races=0;S.cur=null;S.last=null;save();tab=1;draw()}else{b.dataset.s=1;b.textContent='Pulsa otra vez para confirmar'}}
 draw();
 </script></body></html>
